@@ -563,6 +563,11 @@ table.doses tr.pl td:nth-child(2){min-width:170px}
 .topo-it .t{display:block;font-family:var(--serif);font-weight:600;font-size:17.5px;line-height:1.25}
 .topo-it .m{display:block;font-size:12.5px;color:var(--ink-soft);margin-top:3px}
 .topo-it .go{color:var(--accent);font-size:20px;flex:0 0 auto}
+.topo-it .st{display:inline-block;margin-left:6px;padding:1px 7px;border-radius:999px;font-size:11px;font-weight:700;
+  letter-spacing:.3px;background:var(--c-repere);color:#fff;vertical-align:1px}
+#arbres .topo-it .bar{background:var(--c-cas)}
+.arbres-filtre{width:100%;margin:0 0 12px;padding:11px 14px;border:1px solid var(--line);border-radius:12px;
+  background:var(--surface);color:var(--ink);font:16px var(--sans)}
 body.topo-open{overflow:hidden}
 #topoLect{position:fixed;inset:0;z-index:300;display:flex;flex-direction:column;background:var(--bg)}
 #topoLect[hidden]{display:none}
@@ -611,6 +616,7 @@ body.topo-open{overflow:hidden}
     <a data-v="comm" class="c-comm"><span class="ic"></span>Communication</a>
     <div class="sec">Internat</div>
     <a data-v="topos" class="c-repere"><span class="ic"></span>Mes topos <small id="navTopos"></small></a>
+    <a data-v="arbres" class="c-cas"><span class="ic"></span>Arbres de garde <small id="navArbres"></small></a>
     <div class="sec sec-fold" id="foldSpecialites"><span>Spécialités — internat</span><span class="fold-ic">▸</span></div>
     <div class="fold-group" data-fold-group="specialites" hidden>
       <a data-v="sp-urgence" class="c-cas"><span class="ic"></span>Urgence &amp; soins intensifs</a>
@@ -5044,6 +5050,17 @@ La <b>péritonite septique</b> part au bloc tout de suite.<br>
     <div id="toposListe" class="topos-liste"><p class="topos-vide">Chargement…</p></div>
   </section>
 
+  <!-- ============ ARBRES DE GARDE (genere par build_app.py) ============ -->
+  <section class="view c-cas" id="arbres">
+    <div class="view-head">
+      <p class="eyebrow">Senior de garde · diagnostic différentiel</p>
+      <h1>Arbres de garde</h1>
+      <p class="lede">Un arbre par motif de consultation, chaque affirmation sourcée. Aucune dose : elles viennent du Plumb's, des fiches Frégis ou des consensus.</p>
+    </div>
+    <input id="arbresFiltre" class="arbres-filtre" type="search" placeholder="Filtrer : dyspnée, ictère, K+…" autocomplete="off" aria-label="Filtrer les arbres">
+    <div id="arbresListe" class="topos-liste"><p class="topos-vide">Chargement…</p></div>
+  </section>
+
   <section class="view c-cas" id="results">
     <div class="view-head">
       <p class="eyebrow">Recherche dans tout le carnet</p>
@@ -6722,7 +6739,7 @@ document.addEventListener('click',function(e){
     if(l.frame){ l.frame.remove(); l.frame=null; }
     l.el.hidden=false; D.body.classList.add('topo-open');
     try{ if(location.hash!=='#topo') history.pushState({topo:1}, '', '#topo'); }catch(e){}
-    ouvrir('topos/'+t.id+'.json').then(function(o){
+    ouvrir((t.dir||'topos')+'/'+t.id+'.json').then(function(o){
       if(l.el.hidden || jeton!==N) return;
       if(URLB) URL.revokeObjectURL(URLB);
       URLB=URL.createObjectURL(new Blob([o.html], {type:'text/html'}));
@@ -6732,7 +6749,7 @@ document.addEventListener('click',function(e){
       var fr=el('iframe'); fr.title=t.titre; fr.style.visibility='hidden';
       fr.onload=function(){ l.etat.textContent=''; fr.style.visibility=''; };
       fr.src=URLB; l.frame=fr; l.el.appendChild(fr);
-    }).catch(function(){ l.etat.textContent='Impossible d’ouvrir ce topo sur cet appareil.'; });
+    }).catch(function(){ l.etat.textContent='Impossible d’ouvrir cette page sur cet appareil.'; });
   }
 
   function rendre(liste){
@@ -6751,11 +6768,43 @@ document.addEventListener('click',function(e){
     var n=D.getElementById('navTopos'); if(n) n.textContent=liste.length;
   }
 
+  /* Arbres de garde : meme lecteur, liste filtrable (titre, sans accents) */
+  var ARB=[];
+  function sansAcc(s){ return s.normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase(); }
+  function rendreArbres(){
+    var box=D.getElementById('arbresListe'); if(!box) return;
+    var f=D.getElementById('arbresFiltre'), q=f?sansAcc(f.value.trim()):'';
+    box.textContent='';
+    var vus=ARB.filter(function(a){ return !q || sansAcc(a.titre).indexOf(q)>=0; });
+    if(!vus.length){ box.appendChild(el('p','topos-vide', ARB.length?'Aucun arbre pour ce filtre.':'Aucun arbre publié.')); }
+    vus.forEach(function(a){
+      var b=el('button','topo-it'); b.type='button';
+      var tx=el('span','tx'), t=el('span','t',a.titre);
+      if(a.statut && sansAcc(a.statut)!=='valide') t.appendChild(el('span','st',a.statut));
+      tx.appendChild(t);
+      tx.appendChild(el('span','m',['lot '+a.lot, a.ko+' Ko'].join(' · ')));
+      b.appendChild(el('span','bar')); b.appendChild(tx); b.appendChild(el('span','go','›'));
+      b.addEventListener('click', function(){ lire({id:a.id, titre:a.titre, dir:'arbres'}); });
+      box.appendChild(b);
+    });
+  }
+  var fa=D.getElementById('arbresFiltre');
+  if(fa) fa.addEventListener('input', rendreArbres);
+
   D.addEventListener('plumbs-pret', function(e){
     CLE=e.detail && e.detail.cle; if(!CLE) return;
+    if(D.getElementById('toposListe'))
     ouvrir('topos/liste.json').then(function(d){ rendre(d.topos); }).catch(function(){
       var box=D.getElementById('toposListe');
       if(box){ box.textContent=''; box.appendChild(el('p','topos-vide','Liste des topos indisponible.')); }
+    });
+    if(D.getElementById('arbresListe'))
+    ouvrir('arbres/liste.json').then(function(d){
+      ARB=d.arbres||[]; rendreArbres();
+      var n=D.getElementById('navArbres'); if(n) n.textContent=ARB.length;
+    }).catch(function(){
+      var box=D.getElementById('arbresListe');
+      if(box){ box.textContent=''; box.appendChild(el('p','topos-vide','Liste des arbres indisponible.')); }
     });
   });
 })();
